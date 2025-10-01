@@ -22,18 +22,32 @@ namespace GoTween
             LATE
         }
 
-        public bool Playing { get; private set; }
+        public bool IsPlaying { get; private set; }
+
+        /// <summary>
+        /// If true, all subsequent Tweeners will be initialized as parallel to the previous one.
+        /// If you want to chain tweeners while DefaultParallel is true, see tween.Chain()
+        /// </summary>
         public bool DefaultParallel
         {
             get => _defaultParallel;
             set => _defaultParallel = _currentParallel = value;
         }
 
+        /// <summary>
+        /// Defaults to true.
+        /// </summary>
         public bool autoStart = true;
+
+        /// <summary>
+        /// Changes when the tween is updated.
+        /// The first loop call will always be at the end of the Tween's creation frame.
+        /// </summary>
         public UpdateMode updateMode = default;
 
         private readonly MonoBehaviour _obj;
         private readonly List<List<Tweener>> _tweeners = new();
+        private IEnumerator _tweenRoutine;
         private bool _currentParallel, _defaultParallel;
         private float _elapsedTime;
         private int _currentStep;
@@ -46,7 +60,7 @@ namespace GoTween
 
         public void Start()
         {
-            if (Playing)
+            if (IsPlaying || _tweenRoutine != null)
                 return;
 
             if (_tweeners.Count == default)
@@ -55,8 +69,8 @@ namespace GoTween
                 return;
             }
 
-            _obj.StartCoroutine(TweenLoop());
-            Playing = true;
+            _obj.StartCoroutine(_tweenRoutine = TweenLoop());
+            IsPlaying = true;
         }
 
         private IEnumerator AutoStart()
@@ -90,12 +104,28 @@ namespace GoTween
             Finished?.Invoke();
         }
 
+        public void Stop()
+        {
+            if (!IsPlaying || _tweenRoutine == null)
+                return;
+            _obj?.StopCoroutine(_tweenRoutine);
+            _tweenRoutine = null;
+        }
+
+        /// <summary>
+        /// Next Tweener will be initialized as Parallel to the previous one.
+        /// Parallel Tweeners update during the same frame.
+        /// </summary>
         public Tween Parallel()
         {
             _currentParallel = true;
             return this;
         }
 
+        /// <summary>
+        /// Next Tweener will be initialized as chained after the previous one.
+        /// Chained tweeners are exectuted after last chained Tweener (or longest of the last parallel Tweeners) is finished.
+        /// </summary>
         public Tween Chain()
         {
             _currentParallel = false;
@@ -118,18 +148,63 @@ namespace GoTween
                 _tweeners.Add(new() { tweener });
         }
 
+        /// <summary>
+        /// Creates an interval in a Tween.
+        /// A Tween with only an Interval can be considered as an (expansive) timer.
+        /// Especially useful before a batch of parallel Tweeners instead of delays so that all delays are the same.
+        /// </summary>
+        /// <param name="duration"></param>
         public Tweener TweenInterval(float duration)
             => Append(new Tweener(duration));
 
-        public CallbackTweener TweenCallback(Action action, float duration)
-            => Append(new CallbackTweener(action, duration));
 
+        /// <summary>
+        /// Calls the callback once at the end of the specified delay.
+        /// </summary>
+        /// <param name="action"></param>
+        /// <param name="duration"></param>
+        public CallbackTweener TweenCallback(Action callback, float delay)
+            => Append(new CallbackTweener(callback, delay));
+        
+        /// <summary>
+        /// Calls the action each time the Tweener updates for the length of duration.
+        /// </summary>
+        /// <param name="action"></param>
+        /// <param name="duration"></param>
+        public ActionTweener TweenAction(Action action, float duration)
+            => Append(new ActionTweener(action, duration));
+
+        /// <summary>
+        /// Calls the action each time the Tweener updates for the length of duration.
+        /// Returned float is the position of the tween affected by the chosen easing curve.
+        /// With a linear curve, it will range from 0 when tween starts to 1 when tween ends.
+        /// </summary>
+        /// <param name="action"></param>
+        /// <param name="duration"></param>
         public PropertyTweener TweenAction(Action<float> action, float duration)
             => Append(new PropertyTweener(action, duration));
 
+        /// <summary>
+        /// Lerps the provided value from start to end in duration seconds using provided processor.
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="valueSetter"></param>
+        /// <param name="start"></param>
+        /// <param name="end"></param>
+        /// <param name="processor"></param>
+        /// <param name="duration"></param>
         public PropertyTweener TweenProperty<T>(Action<T> valueSetter, T start, T end, PropertyProcessor<T> processor, float duration)
             => TweenAction(t => valueSetter(processor.Lerp(start, end, t)), duration);
 
+        /// <summary>
+        /// Lerps the provided value from start to end in duration seconds.
+        /// Uses default implemented processor, if you want to tween a value which type is not supported by default, you can create your own.
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="valueSetter"></param>
+        /// <param name="start"></param>
+        /// <param name="end"></param>
+        /// <param name="duration"></param>
         public PropertyTweener TweenProperty<T>(Action<T> valueSetter, T start, T end, float duration)
             where T : struct
             => TweenProperty(valueSetter, start, end, PropertyProcessor.GetProcessor<T>(), duration);

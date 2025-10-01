@@ -21,6 +21,10 @@ namespace GoTween.Tweeners
         protected override float GetTimeFromStart(float timeSinceStepStart)
             => timeSinceStepStart - _delay;
 
+        /// <summary>
+        /// Tweener will start after duration seconds.
+        /// </summary>
+        /// <param name="delay"></param>
         public T SetDelay(float delay)
         {
             _delay = delay;

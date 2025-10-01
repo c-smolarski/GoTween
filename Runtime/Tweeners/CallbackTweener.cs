@@ -6,12 +6,12 @@
 
 namespace GoTween.Tweeners
 {
-    public sealed class CallbackTweener : DelayableTweener<CallbackTweener>
+    public sealed class CallbackTweener : Tweener
     {
         private readonly Action _action;
 
-        internal CallbackTweener(Action action, float duration)
-            : base(duration)
+        internal CallbackTweener(Action action, float delay)
+            : base(delay)
                 => _action = action;
 
         protected override void OnUpdate(float lerpValue)
