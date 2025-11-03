@@ -1,6 +1,6 @@
 {
     "name": "com.isartdigital.gotween",
-    "version": "0.0.6",
+    "version": "0.0.7",
     "displayName": "GoTween",
     "description": "Tween things with Godot-like scripts!",
     "unity": "6000.0",

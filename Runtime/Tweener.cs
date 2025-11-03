@@ -16,13 +16,14 @@ namespace GoTween
 
         private readonly float _duration;
         private float _elapsedTime;
+        private bool _killed;
 
         internal Tweener(float duration)
             => _duration = duration;
 
         internal void Update(float time)
         {
-            if (CanUpdate(time))
+            if (CanUpdate(time) && !_killed)
             {
                 _elapsedTime = Mathf.Clamp(GetTimeFromStart(time), default, _duration);
                 OnUpdate(_duration > 0f ? _elapsedTime / _duration : 1f);
@@ -45,6 +46,12 @@ namespace GoTween
         {
             IsFinished = true;
             Finished?.Invoke();
+        }
+
+        internal void Kill()
+        {
+            _killed = true;
+            Finished = null;
         }
     }
 }

@@ -12,7 +12,19 @@ namespace GoTween
 {
     public class Tween
     {
+        /// <summary>
+        /// Raised whenever the Tween stops. Doesn't matter if it's from completion, manual stop, or when killed.
+        /// </summary>
+        public event Action Stopped;
+
+        /// <summary>
+        /// Raised when Tween is executed to its end.
+        /// </summary>
         public event Action Finished;
+
+        /// <summary>
+        /// Raised when Tween completes a step.
+        /// </summary>
         public event Action<int> StepFinished;
 
         public enum UpdateMode
@@ -23,6 +35,7 @@ namespace GoTween
         }
 
         public bool IsPlaying { get; private set; }
+        public bool IsDead { get; private set; }
 
         /// <summary>
         /// If true, all subsequent Tweeners will be initialized as parallel to the previous one.
@@ -47,7 +60,7 @@ namespace GoTween
 
         private readonly MonoBehaviour _obj;
         private readonly List<List<Tweener>> _tweeners = new();
-        private IEnumerator _tweenRoutine;
+        private Coroutine _tweenRoutine;
         private bool _currentParallel, _defaultParallel;
         private float _elapsedTime;
         private int _currentStep;
@@ -58,9 +71,16 @@ namespace GoTween
             _obj.StartCoroutine(AutoStart());
         }
 
+        private IEnumerator AutoStart()
+        {
+            yield return new WaitForEndOfFrame();
+            if (autoStart)
+                Start();
+        }
+
         public void Start()
         {
-            if (IsPlaying || _tweenRoutine != null)
+            if (IsDead || IsPlaying || _tweenRoutine != null)
                 return;
 
             if (_tweeners.Count == default)
@@ -69,15 +89,8 @@ namespace GoTween
                 return;
             }
 
-            _obj.StartCoroutine(_tweenRoutine = TweenLoop());
+            _tweenRoutine = _obj.StartCoroutine(TweenLoop());
             IsPlaying = true;
-        }
-
-        private IEnumerator AutoStart()
-        {
-            yield return new WaitForEndOfFrame();
-            if (autoStart)
-                Start();
         }
 
         private IEnumerator TweenLoop()
@@ -91,29 +104,53 @@ namespace GoTween
                 foreach (Tweener tweener in _tweeners[_currentStep])
                     stepDuration = Mathf.Max(tweener.TotalDuration, stepDuration);
 
-                while (_elapsedTime < stepDuration)
+                while (_elapsedTime <= stepDuration && !IsDead)
                 {
-                    _elapsedTime = Mathf.Clamp(_elapsedTime + deltaTime(), default, stepDuration);
+                    _elapsedTime += deltaTime();
                     foreach (Tweener tweener in _tweeners[_currentStep])
-                        tweener.Update(_elapsedTime);
+                        tweener.Update(Mathf.Clamp(_elapsedTime, default, stepDuration));
                     yield return instruction;
                 }
                 StepFinished?.Invoke(_currentStep);
                 _currentStep++;
             }
             Finished?.Invoke();
+            Kill();
         }
 
+        /// <summary>
+        /// Stops a Tween, and resets it's timer to default. Beware, Tween still has memory references! Use Tween.Kill() to safely kill it.
+        /// </summary>
         public void Stop()
         {
             if (!IsPlaying || _tweenRoutine == null)
                 return;
             _obj?.StopCoroutine(_tweenRoutine);
             _tweenRoutine = null;
+            _elapsedTime = _currentStep = default;
+            IsPlaying = false;
+            Stopped?.Invoke();
         }
 
         /// <summary>
-        /// Next Tweener will be initialized as Parallel to the previous one.
+        /// Kills a Tween and unreferences signals. Manually kill all running Tweens before destroying a MonoBehaviour.
+        /// </summary>
+        public void Kill()
+        {
+            foreach (List<Tweener> step in _tweeners)
+                foreach (Tweener tweener in step)
+                    tweener.Kill();
+            _tweeners.Clear();
+
+            Stop();
+            Stopped = null;
+            Finished = null;
+            StepFinished = null;
+            IsDead = true;
+        }
+
+        /// <summary>
+        /// Next Tweener will be initialized as parallel to the previous one.
         /// Parallel Tweeners update during the same frame.
         /// </summary>
         public Tween Parallel()
@@ -135,6 +172,9 @@ namespace GoTween
         private T Append<T>(T tweener)
             where T : Tweener
         {
+            if (IsDead)
+                return null;
+
             AddTweenerToList(_tweeners.Count + (!_currentParallel || _tweeners.Count == default ? default : -1), tweener);
             _currentParallel = _defaultParallel;
             return tweener;
@@ -163,7 +203,7 @@ namespace GoTween
         /// </summary>
         /// <param name="action"></param>
         /// <param name="duration"></param>
-        public CallbackTweener TweenCallback(Action callback, float delay)
+        public CallbackTweener TweenCallback(Action callback, float delay = default)
             => Append(new CallbackTweener(callback, delay));
         
         /// <summary>
@@ -198,7 +238,7 @@ namespace GoTween
 
         /// <summary>
         /// Lerps the provided value from start to end in duration seconds.
-        /// Uses default implemented processor, if you want to tween a value which type is not supported by default, you can create your own.
+        /// Uses type's default PropertyProcessor.
         /// </summary>
         /// <typeparam name="T"></typeparam>
         /// <param name="valueSetter"></param>
@@ -207,6 +247,34 @@ namespace GoTween
         /// <param name="duration"></param>
         public PropertyTweener TweenProperty<T>(Action<T> valueSetter, T start, T end, float duration)
             where T : struct
-            => TweenProperty(valueSetter, start, end, PropertyProcessor.GetProcessor<T>(), duration);
+            => TweenProperty(valueSetter, start, end, PropertyProcessor.GetDefaultProcessor<T>(), duration);
+
+        /// <summary>
+        /// Lerps the provided value using data parameter. Especially useful when using data serialized in editor.
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="valueSetter"></param>
+        /// <param name="start"></param>
+        /// <param name="data"></param>
+        /// <param name="processor"></param>
+        public PropertyTweener TweenProperty<T>(Action<T> valueSetter, T start, AnimationData<T> data, PropertyProcessor<T> processor)
+            where T : struct
+        {
+            PropertyTweener tweener = TweenProperty(valueSetter, start, data.endValue, processor, data.duration);
+            tweener.SetEasing(data.curve, data.ease);
+            return tweener;
+        }
+
+        /// <summary>
+        /// Lerps the provided value using data parameter. Especially useful when using data serialized in editor.
+        /// Uses type's default PropertyProcessor.
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="valueSetter"></param>
+        /// <param name="start"></param>
+        /// <param name="data"></param>
+        public PropertyTweener TweenProperty<T>(Action<T> valueSetter, T start, AnimationData<T> data)
+            where T : struct
+            => TweenProperty(valueSetter, start, data, PropertyProcessor.GetDefaultProcessor<T>());
     }
 }

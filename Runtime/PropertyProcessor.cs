@@ -23,7 +23,7 @@ namespace GoTween
             defaultProcessors = new(dict);
         }
 
-        internal static PropertyProcessor<T> GetProcessor<T>() where T: struct
+        internal static PropertyProcessor<T> GetDefaultProcessor<T>() where T: struct
         {
             if (defaultProcessors.ContainsKey(typeof(T)))
                 return (PropertyProcessor<T>)defaultProcessors[typeof(T)];
@@ -34,7 +34,7 @@ namespace GoTween
             }
             catch
             {
-                throw new Exception("Tweens do not support type " + nameof(T));
+                throw new Exception("GoTween does not natively support type " + nameof(T) + ". Consider making your own custom PropertyProcessor.");
             }
         }
     }
