@@ -57,6 +57,8 @@ namespace GoTween
         /// The first loop call will always be at the end of the Tween's creation frame.
         /// </summary>
         public UpdateMode updateMode = default;
+        
+        public bool usesScaledDeltaTime = true;
 
         private readonly MonoBehaviour _obj;
         private readonly List<List<Tweener>> _tweeners = new();
@@ -65,6 +67,10 @@ namespace GoTween
         private float _elapsedTime;
         private int _currentStep;
 
+        public Tween()
+            : this(TweenCoroutineRunner.Instance)
+        { }
+        
         public Tween(MonoBehaviour behaviour)
         {
             _obj = behaviour;
@@ -95,12 +101,12 @@ namespace GoTween
 
         private IEnumerator TweenLoop()
         {
-            float stepDuration = default;
+            float stepDuration;
             YieldInstruction instruction = updateMode == UpdateMode.DEFAULT ? null : updateMode == UpdateMode.FIXED ? new WaitForFixedUpdate() : new WaitForEndOfFrame();
-            Func<float> deltaTime = updateMode == UpdateMode.FIXED ? () => Time.fixedDeltaTime : () => Time.deltaTime;
+            Func<float> deltaTime = GetDeltaTime();
             while (_currentStep < _tweeners.Count)
             {
-                _elapsedTime = default;
+                _elapsedTime = stepDuration = default;
                 foreach (Tweener tweener in _tweeners[_currentStep])
                     stepDuration = Mathf.Max(tweener.TotalDuration, stepDuration);
 
@@ -116,6 +122,15 @@ namespace GoTween
             }
             Finished?.Invoke();
             Kill();
+        }
+
+        private Func<float> GetDeltaTime()
+        {
+            return updateMode switch
+            {
+                UpdateMode.FIXED => usesScaledDeltaTime ? () => Time.fixedDeltaTime : () => Time.fixedUnscaledDeltaTime,
+                _ => usesScaledDeltaTime ? () => Time.deltaTime : () => Time.unscaledDeltaTime
+            };
         }
 
         /// <summary>
@@ -137,6 +152,9 @@ namespace GoTween
         /// </summary>
         public void Kill()
         {
+            if (IsDead)
+                return;
+            
             foreach (List<Tweener> step in _tweeners)
                 foreach (Tweener tweener in step)
                     tweener.Kill();
